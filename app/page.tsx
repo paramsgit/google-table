@@ -1,64 +1,174 @@
-import Image from "next/image";
+"use client";
+import React, { useState, useEffect, useRef, ClipboardEvent } from "react";
+import { Trash2, Table, Sparkles } from "lucide-react";
+import type { CleanerOptions, TableStats, ToastNotification, TabType } from "./types";
+import { extractTableFromClipboard, transformTableHtml } from "./lib/tableUtils";
+import Toast from "./components/Toast";
+import PastePanel from "./components/PastePanel";
+import OptionsPanel from "./components/OptionsPanel";
+import OutputPanel from "./components/OutputPanel";
 
-export default function Home() {
+export default function App() {
+  const [rawHtml, setRawHtml] = useState<string>("");
+  const [cleanedHtml, setCleanedHtml] = useState<string>("");
+  const [markdownOutput, setMarkdownOutput] = useState<string>("");
+  const [activeTab, setActiveTab] = useState<TabType>("preview");
+  const [pasteSource, setPasteSource] = useState<string>("None yet");
+  const [options, setOptions] = useState<CleanerOptions>({
+    stripStyles: true,
+    stripClasses: true,
+    stripIds: true,
+    stripWidthHeight: true,
+    keepSemanticFormatting: true,
+    useTailwindClasses: true,
+    stripedRows: true,
+    compactSpacing: false,
+    headerStyles: true,
+    tableBorder: true,
+    removeEmptyRows: true,
+  });
+
+  const [stats, setStats] = useState<TableStats>({ rows: 0, cols: 0, cells: 0 });
+  const [notification, setNotification] = useState<ToastNotification | null>(null);
+  const pasteAreaRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!notification) return;
+    const timer = setTimeout(() => setNotification(null), 3000);
+    return () => clearTimeout(timer);
+  }, [notification]);
+
+  const showToast = (message: string, type: ToastNotification["type"] = "success") => {
+    setNotification({ message, type });
+  };
+
+  const handleCopyText = (text: string, typeLabel: string) => {
+    if (!navigator.clipboard) {
+      showToast("Clipboard API unavailable.", "error");
+      return;
+    }
+    navigator.clipboard
+      .writeText(text)
+      .then(() => showToast(`${typeLabel} copied!`, "success"))
+      .catch(() => showToast("Could not copy automatically.", "error"));
+  };
+
+  const processPasteData = (htmlContent: string, plainTextContent: string) => {
+    const result = extractTableFromClipboard(htmlContent, plainTextContent);
+    if (!result) {
+      showToast("No tabular content detected.", "error");
+      return;
+    }
+
+    setRawHtml(result.targetHtml);
+    setPasteSource(result.source);
+
+    const transformed = transformTableHtml(result.targetHtml, options);
+    setCleanedHtml(transformed.cleanedHtml);
+    setMarkdownOutput(transformed.markdown);
+    setStats(transformed.stats);
+  };
+
+  const handlePasteEvent = (e: ClipboardEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const clipboardData = e.clipboardData;
+    if (!clipboardData) return;
+
+    const htmlData = clipboardData.getData("text/html");
+    const textData = clipboardData.getData("text/plain");
+
+    processPasteData(htmlData, textData);
+    showToast("Table successfully captured!", "success");
+  };
+
+  const handleOptionChange = (key: keyof CleanerOptions) => {
+    const updated = { ...options, [key]: !options[key] };
+    setOptions(updated);
+    if (!rawHtml) return;
+
+    const transformed = transformTableHtml(rawHtml, updated);
+    setCleanedHtml(transformed.cleanedHtml);
+    setMarkdownOutput(transformed.markdown);
+    setStats(transformed.stats);
+  };
+
+  const clearConverter = () => {
+    setRawHtml("");
+    setCleanedHtml("");
+    setMarkdownOutput("");
+    setPasteSource("None yet");
+    setStats({ rows: 0, cols: 0, cells: 0 });
+    showToast("Converter cleared", "info");
+  };
+
+  const loadDemoTable = () => {
+    const demoHtml = `
+      <table>
+        <thead>
+          <tr><th>Feature</th><th>Source Data</th><th>Output Quality</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Inline styles</td><td>Heavy Junk</td><td>Clean & Semantic</td></tr>
+          <tr><td>Tailwind Presets</td><td>None</td><td>Fully Integrated</td></tr>
+        </tbody>
+      </table>
+    `;
+
+    processPasteData(demoHtml, "");
+    showToast("Demo table loaded!", "success");
+  };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <div className="min-h-screen bg-neutral-50 dark:bg-neutral-900 text-neutral-800 dark:text-neutral-100 flex flex-col font-sans transition-colors duration-200">
+      <Toast notification={notification} />
+
+      <header className="border-b border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 px-6 py-4 sticky top-0 z-10 shadow-sm">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-indigo-600 text-white rounded-xl shadow-md">
+              <Table className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold tracking-tight text-neutral-900 dark:text-white">
+                Paste-to-HTML Table Converter
+              </h1>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={loadDemoTable}
+              className="px-3.5 py-1.5 text-xs font-semibold bg-neutral-100 dark:bg-neutral-800 rounded-lg flex items-center gap-1.5"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-indigo-500" /> Load Demo
+            </button>
+            <button
+              onClick={clearConverter}
+              className="px-3.5 py-1.5 text-xs font-semibold bg-rose-50 dark:bg-rose-950/35 text-rose-700 dark:text-rose-300 rounded-lg flex items-center gap-1.5"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Clear
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 flex-1 w-full grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <section className="lg:col-span-5 flex flex-col gap-6">
+          <PastePanel
+            pasteSource={pasteSource}
+            stats={stats}
+            pasteAreaRef={pasteAreaRef}
+            handlePasteEvent={handlePasteEvent}
+          />
+          <OptionsPanel options={options} handleOptionChange={handleOptionChange} />
+        </section>
+
+        <OutputPanel
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          cleanedHtml={cleanedHtml}
+          markdownOutput={markdownOutput}
+          handleCopyText={handleCopyText}
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
       </main>
     </div>
   );
