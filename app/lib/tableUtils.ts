@@ -169,7 +169,7 @@ export function transformTableHtml(
 
   const formattedHtml = formatHTMLCode(cleanedTable.outerHTML);
   return {
-    cleanedHtml: `<div class="table-container">\n${formattedHtml}\n</div>`,
+    cleanedHtml: `<div class="table-wrapper">\n${formattedHtml}\n</div>`,
     markdown: convertToMarkdown(rows, options.keepSemanticFormatting),
     stats: { rows: rowCount, cols: maxCols, cells: totalCells },
   };
